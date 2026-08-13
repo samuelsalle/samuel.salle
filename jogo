@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FPS 3D Web - Jogável</title>
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      user-select: none;
+    }
+
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #000;
+    }
+
+    #game-container {
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+
+    /* Tela de Menu */
+    #main-menu {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(15, 23, 42, 0.95);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 10;
+      color: #fff;
+    }
+
+    #main-menu h1 {
+      font-size: 3.5rem;
+      margin-bottom: 0.5rem;
+      background: linear-gradient(90deg, #ef4444, #f97316);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+    }
+
+    #main-menu p {
+      color: #94a3b8;
+      margin-bottom: 2rem;
+      font-size: 1.1rem;
+    }
+
+    .btn {
+      background: #ef4444;
+      color: white;
+      border: none;
+      padding: 1rem 2.5rem;
+      font-size: 1.2rem;
+      font-weight: bold;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s;
+      box-shadow: 0 4px 14px rgba(239, 68, 68, 0.4);
+    }
+
+    .btn:hover {
+      background: #dc2626;
+      transform: scale(1.05);
+    }
+
+    /* HUD do Jogo */
+    #hud {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      display: none;
+    }
+
+    #crosshair {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 10px;
+      height: 10px;
+      background: rgba(255, 255, 255, 0.8);
+      border: 2px solid #000;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+    }
+
+    #stats {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      color: white;
+      font-size: 1.2rem;
+      font-weight: bold;
+      background: rgba(0, 0, 0, 0.6);
+      padding: 15px;
+      border-radius: 8px;
+    }
+
+    #game-over {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, 0.85);
+      display: none;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      color: white;
+      z-index: 20;
+    }
+
+    #game-over h2 {
+      font-size: 3rem;
+      color: #ef4444;
+      margin-bottom: 1rem;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="game-container">
+    <!-- Menu Principal -->
+    <div id="main-menu">
+      <h1>CYBER SHOOTER 3D</h1>
+      <p>Elimine os alvos vermelhos na arena tática!</p>
+      <button class="btn" onclick="startGame()">JOGAR AGORA</button>
+    </div>
+
+    <!-- HUD (Mira e Informações) -->
+    <div id="hud">
+      <div id="crosshair"></div>
+      <div id="stats">
+        Vida: <span id="health-val" style="color: #4ade80;">100</span> | 
+        Pontos: <span id="score-val" style="color: #38bdf8;">0</span>
+      </div>
+    </div>
+
+    <!-- Tela de Fim de Jogo -->
+    <div id="game-over">
+      <h2>FIM DE JOGO</h2>
+      <p style="margin-bottom: 1.5rem;">Sua pontuação final: <span id="final-score">0</span></p>
+      <button class="btn" onclick="restartGame()">JOGAR NOVAMENTE</button>
+    </div>
+  </div>
+
+  <script>
+    let scene, camera, renderer;
+    let targets = [];
+    let score = 0;
+    let health = 100;
+    let isPlaying = false;
+
+    // Controles do Jogador
+    let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false;
+    let velocity = new THREE.Vector3();
+    let direction = new THREE.Vector3();
+    let prevTime = performance.now();
+
+    // Rotação da Câmera (Mouse)
+    let pitch = 0, yaw = 0;
+
+    function init3D() {
+      const container = document.getElementById('game-container');
+
+      // Cena e Câmera
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0f172a);
+      scene.fog = new THREE.FogExp2(0x0f172a, 0.02);
+
+      camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+
+      // Luzes
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+      scene.add(ambientLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+      dirLight.position.set(10, 20, 10);
+      scene.add(dirLight);
+
+      // Chão
+      const floorGeo = new THREE.PlaneGeometry(80, 80);
+      const floorMat = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+      const floor = new THREE.Mesh(floorGeo, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      scene.add(floor);
+
+      // Paredes do Cenário
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
+      for (let i = 0; i < 8; i++) {
+        const boxGeo = new THREE.BoxGeometry(4, 6, 4);
+        const box = new THREE.Mesh(boxGeo, wallMat);
+        box.position.set((Math.random() - 0.5) * 50, 3, (Math.random() - 0.5) * 50);
+        scene.add(box);
+      }
+
+      // Renderer
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      container.appendChild(renderer.domElement);
+
+      // Eventos
+      window.addEventListener('resize', onWindowResize);
+      document.addEventListener('keydown', onKeyDown);
+      document.addEventListener('keyup', onKeyUp);
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mousedown', onShoot);
+
+      // Loop de Animação
+      animate();
+    }
+
+    // Iniciar Jogo via Menu
+    function startGame() {
+      document.getElementById('main-menu').style.display = 'none';
+      document.getElementById('hud').style.display = 'block';
+      
+      // Solicitar Pointer Lock (Travar Mouse)
+      document.body.requestPointerLock();
+      
+      resetState();
+      spawnTargets();
+      isPlaying = true;
+    }
+
+    function resetState() {
+      score = 0;
+      health = 100;
+      document.getElementById('score-val').innerText = score;
+      document.getElementById('health-val').innerText = health;
+      camera.position.set(0, 1.6, 0);
+      pitch = 0;
+      yaw = 0;
+    }
+
+    function spawnTargets() {
+      // Limpar antigos
+      targets.forEach(t => scene.remove(t));
+      targets = [];
+
+      // Criar Alvos
+      const targetGeo = new THREE.BoxGeometry(1.5, 2.5, 1.5);
+      const targetMat = new THREE.MeshStandardMaterial({ color: 0xef4444 });
+
+      for (let i = 0; i < 6; i++) {
+        const target = new THREE.Mesh(targetGeo, targetMat);
+        target.position.set((Math.random() - 0.5) * 40, 1.25, (Math.random() - 0.5) * 40);
+        scene.add(target);
+        targets.push(target);
+      }
+    }
+
+    // Atirar (Raycasting)
+    function onShoot(e) {
+      if (!isPlaying || document.pointerLockElement !== document.body) return;
+
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+
+      const intersects = raycaster.intersectObjects(targets);
+
+      if (intersects.length > 0) {
+        const hitTarget = intersects[0].object;
+        
+        // Reposicionar alvo atingido
+        hitTarget.position.set((Math.random() - 0.5) * 40, 1.25, (Math.random() - 0.5) * 40);
+        
+        score += 10;
+        document.getElementById('score-val').innerText = score;
+      }
+    }
+
+    // Movimentação do Mouse
+    function onMouseMove(e) {
+      if (document.pointerLockElement !== document.body || !isPlaying) return;
+
+      yaw -= e.movementX * 0.002;
+      pitch -= e.movementY * 0.002;
+
+      pitch = Math.max(-Math.PI / 2 + 0.1, Math.min(Math.PI / 2 - 0.1, pitch));
+
+      const euler = new THREE.Euler(pitch, yaw, 0, 'YXZ');
+      camera.quaternion.setFromEuler(euler);
+    }
+
+    // Teclas
+    function onKeyDown(e) {
+      switch (e.code) {
+        case 'KeyW': moveForward = true; break;
+        case 'KeyS': moveBackward = true; break;
+        case 'KeyA': moveLeft = true; break;
+        case 'KeyD': moveRight = true; break;
+      }
+    }
+
+    function onKeyUp(e) {
+      switch (e.code) {
+        case 'KeyW': moveForward = false; break;
+        case 'KeyS': moveBackward = false; break;
+        case 'KeyA': moveLeft = false; break;
+        case 'KeyD': moveRight = false; break;
+      }
+    }
+
+    function onWindowResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function restartGame() {
+      document.getElementById('game-over').style.display = 'none';
+      startGame();
+    }
+
+    // Loop do Jogo
+    function animate() {
+      requestAnimationFrame(animate);
+
+      if (isPlaying) {
+        const time = performance.now();
+        const delta = (time - prevTime) / 1000;
+
+        velocity.x -= velocity.x * 10.0 * delta;
+        velocity.z -= velocity.z * 10.0 * delta;
+
+        direction.z = Number(moveForward) - Number(moveBackward);
+        direction.x = Number(moveRight) - Number(moveLeft);
+        direction.normalize();
+
+        if (moveForward || moveBackward) velocity.z -= direction.z * 100.0 * delta;
+        if (moveLeft || moveRight) velocity.x -= direction.x * 100.0 * delta;
+
+        camera.translateX(-velocity.x * delta);
+        camera.translateZ(velocity.z * delta);
+        camera.position.y = 1.6; // Manter altura da câmera fixa
+
+        prevTime = time;
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.onload = init3D;
+  </script>
+</body>
+</html>
